@@ -1,3 +1,6 @@
-# EGUEZ-SARZOSA-VICENTE-ADRIAN-constswgr2
+# construccion-y-evolucion-software
 
-RELEASE 1
+Taller T.04 - Mantenimiento de software sobre **EPN Event Manager** (proyecto base `EGUEZ-SARZOSA-VICENTE-ADRIAN-constswgr2`, RELEASE 1).
+
+- Guia del taller: [GUIA-TALLER-ESTUDIANTES.md](GUIA-TALLER-ESTUDIANTES.md)
+- Codigo del hub: [epn-event-manager/](epn-event-manager/)
