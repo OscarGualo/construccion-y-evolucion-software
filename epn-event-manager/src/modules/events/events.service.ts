@@ -157,7 +157,6 @@ export class EventsService {
   }
 
   async findByEntity(entity: string): Promise<object[]> {
-    // Incidencia preventiva: parametro entity usado directamente sin sanitizar
     return this.findInAllTables({ entity });
   }
 
