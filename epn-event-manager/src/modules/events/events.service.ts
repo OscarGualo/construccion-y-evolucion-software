@@ -6,6 +6,7 @@ import { CreateEventEntity } from '../../database/entities/create-event.entity';
 import { UpdateEventEntity } from '../../database/entities/update-event.entity';
 import { DeleteEventEntity } from '../../database/entities/delete-event.entity';
 import { QueryEventEntity } from '../../database/entities/query-event.entity';
+import { nowUtc, toUtcIso } from '../../common/dates';
 
 export type EventTable =
   | 'create_events'
@@ -13,7 +14,10 @@ export type EventTable =
   | 'delete_events'
   | 'query_events';
 
-export type TaggedEvent = ObjectLiteral & { _table: EventTable };
+export type TaggedEvent = ObjectLiteral & {
+  _table: EventTable;
+  occurredAt: string | null;
+};
 
 export interface HubStats {
   create: number;
@@ -40,8 +44,8 @@ export class EventsService {
   async registerEvent(dto: CreateEventDto): Promise<{ ok: boolean }> {
     const action = (dto.action ?? '').toUpperCase();
     const payloadStr = JSON.stringify(dto.payload ?? {});
-    // Fecha guardada en formato local, no UTC (debilidad intencional)
-    const localDate = new Date().toLocaleString();
+    // Regla adaptativa: la fecha se genera en UTC ISO 8601
+    const now = nowUtc();
 
     if (action === 'CREATE') {
       const ev = this.createRepo.create({
@@ -51,7 +55,7 @@ export class EventsService {
         title: dto.title,
         description: dto.description,
         payload: payloadStr,
-        recorded_at: localDate,
+        recorded_at: now,
       });
       await this.createRepo.save(ev);
       return { ok: true };
@@ -65,7 +69,7 @@ export class EventsService {
         title: dto.title,
         description: dto.description,
         payload: payloadStr,
-        timestamp: localDate,
+        timestamp: now,
       });
       await this.updateRepo.save(ev);
       return { ok: true };
@@ -78,7 +82,7 @@ export class EventsService {
         action: dto.action,
         title: dto.title,
         payload: payloadStr,
-        createdAt: localDate,
+        createdAt: now,
       });
       await this.deleteRepo.save(ev);
       return { ok: true };
@@ -92,7 +96,7 @@ export class EventsService {
         title: dto.title,
         description: dto.description,
         payload: payloadStr,
-        event_date: localDate,
+        event_date: now,
       });
       await this.queryRepo.save(ev);
       return { ok: true };
@@ -109,12 +113,17 @@ export class EventsService {
   private get tables(): {
     name: EventTable;
     repo: Repository<ObjectLiteral>;
+    dateColumn: string;
   }[] {
     return [
-      { name: 'create_events', repo: this.createRepo },
-      { name: 'update_events', repo: this.updateRepo },
-      { name: 'delete_events', repo: this.deleteRepo },
-      { name: 'query_events', repo: this.queryRepo },
+      {
+        name: 'create_events',
+        repo: this.createRepo,
+        dateColumn: 'recorded_at',
+      },
+      { name: 'update_events', repo: this.updateRepo, dateColumn: 'timestamp' },
+      { name: 'delete_events', repo: this.deleteRepo, dateColumn: 'createdAt' },
+      { name: 'query_events', repo: this.queryRepo, dateColumn: 'event_date' },
     ];
   }
 
@@ -127,9 +136,14 @@ export class EventsService {
     where?: FindOptionsWhere<ObjectLiteral>,
   ): Promise<TaggedEvent[]> {
     const perTable = await Promise.all(
-      this.tables.map(async ({ name, repo }) => {
+      this.tables.map(async ({ name, repo, dateColumn }) => {
         const rows = where ? await repo.findBy(where) : await repo.find();
-        return rows.map((row) => ({ ...row, _table: name }));
+        return rows.map((row) => ({
+          ...row,
+          _table: name,
+          // Campo uniforme en UTC ISO 8601; la columna original se conserva
+          occurredAt: toUtcIso(row[dateColumn] as string | null),
+        }));
       }),
     );
     return perTable.flat();
@@ -138,16 +152,10 @@ export class EventsService {
   async findAll(): Promise<object[]> {
     const merged = await this.findInAllTables();
 
-    // Ordena lexicograficamente por strings de fecha heterogeneos (incorrecto)
-    merged.sort((a, b) => {
-      const ra = a as unknown as Record<string, string>;
-      const rb = b as unknown as Record<string, string>;
-      const ta =
-        ra.recorded_at ?? ra.timestamp ?? ra.createdAt ?? ra.event_date ?? '';
-      const tb =
-        rb.recorded_at ?? rb.timestamp ?? rb.createdAt ?? rb.event_date ?? '';
-      return ta.localeCompare(tb);
-    });
+    // Ordena por el instante real (UTC), del mas antiguo al mas reciente
+    const instant = (e: TaggedEvent) =>
+      e.occurredAt ? Date.parse(e.occurredAt) : 0;
+    merged.sort((a, b) => instant(a) - instant(b));
 
     return merged;
   }

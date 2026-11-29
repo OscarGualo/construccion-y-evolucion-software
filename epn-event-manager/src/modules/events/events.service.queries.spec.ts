@@ -141,4 +141,56 @@ describe('EventsService - consultas y estadisticas (perfectivo)', () => {
       expect(repo.findBy).toHaveBeenCalledWith({ entity: 'planet' });
     }
   });
+
+  it('normaliza las fechas de las tres consultas y ordena GET /events', async () => {
+    const stored = [
+      { recorded_at: '26/11/2026, 17:33:22' },
+      { timestamp: '5/5/2026, 2:21:04 p. m.' },
+      { createdAt: '2026-11-28T21:14:07.494Z' },
+      { event_date: '28/11/2026, 21:30:00' },
+    ];
+    const expected = [
+      '2026-11-26T22:33:22.000Z',
+      '2026-05-05T19:21:04.000Z',
+      '2026-11-28T21:14:07.494Z',
+      '2026-11-29T02:30:00.000Z',
+    ];
+    const names = [
+      'create_events',
+      'update_events',
+      'delete_events',
+      'query_events',
+    ];
+    Object.values(repos).forEach((repo, index) => {
+      const row = {
+        source: 'crud-planetas',
+        entity: 'planet',
+        ...stored[index],
+      };
+      repo.find.mockResolvedValue([row]);
+      repo.findBy.mockResolvedValue([row]);
+    });
+
+    const all = (await service.findAll()) as Row[];
+    expect(all.map((row) => row.occurredAt)).toEqual([
+      expected[1],
+      expected[0],
+      expected[2],
+      expected[3],
+    ]);
+
+    for (const rows of [
+      all,
+      (await service.findBySource('crud-planetas')) as Row[],
+      (await service.findByEntity('planet')) as Row[],
+    ]) {
+      expect(rows).toHaveLength(4);
+      names.forEach((name, index) => {
+        expect(rows.find((row) => row._table === name)).toMatchObject({
+          ...stored[index],
+          occurredAt: expected[index],
+        });
+      });
+    }
+  });
 });

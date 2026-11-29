@@ -37,6 +37,34 @@ describe('EPN Event Manager (e2e)', () => {
       });
   });
 
+  describe('Regla de fechas UTC ISO 8601 (adaptativo)', () => {
+    const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+    it('GET /health devuelve el timestamp en UTC ISO', () => {
+      return http
+        .get('/health')
+        .expect(200)
+        .expect((res) => {
+          expect((res.body as { timestamp: string }).timestamp).toMatch(
+            ISO_UTC,
+          );
+        });
+    });
+
+    it('GET /events: cada evento trae occurredAt en UTC ISO y en orden', () => {
+      return http
+        .get('/events')
+        .expect(200)
+        .expect((res) => {
+          const times = (res.body as { occurredAt: string }[]).map(
+            (event) => event.occurredAt,
+          );
+          for (const time of times) expect(time).toMatch(ISO_UTC);
+          expect(times).toEqual([...times].sort());
+        });
+    });
+  });
+
   it('GET /stats suma las 4 tablas en el total', () => {
     return http
       .get('/stats')

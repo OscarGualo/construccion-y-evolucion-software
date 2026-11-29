@@ -1,5 +1,6 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { nowUtc } from '../../common/dates';
 
 @Controller('health')
 export class HealthController {
@@ -7,7 +8,7 @@ export class HealthController {
 
   @Get()
   async check() {
-    const timestamp = new Date().toLocaleString();
+    const timestamp = nowUtc();
 
     if (!(await this.isDatabaseUp())) {
       // 503: el proceso vive, pero el hub no puede registrar ni consultar eventos
