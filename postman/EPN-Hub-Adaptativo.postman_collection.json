@@ -1,0 +1,299 @@
+{
+  "info": {
+    "name": "EPN Hub - Mantenimiento adaptativo (fechas UTC ISO 8601)",
+    "description": "Mismas peticiones antes y despues del mantenimiento adaptativo. Antes: las pruebas de fechas fallan. Despues: todas pasan y los clientes siguen integrandose sin cambios.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Registrar evento como un CRUD",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('El hub acepta el mismo JSON de siempre (201)', () => {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "pm.test('Responde { ok: true }', () => {",
+              "  pm.expect(pm.response.json()).to.eql({ ok: true });",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"source\": \"crud-planetas\",\n  \"entity\": \"planet\",\n  \"action\": \"CREATE\",\n  \"title\": \"Planeta creado desde Postman\",\n  \"description\": \"Se creo Saturno\",\n  \"payload\": {\n    \"id\": 5,\n    \"name\": \"Saturno\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/events",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "events"
+          ]
+        },
+        "description": "El JSON que envia cualquier CRUD. No cambia con el mantenimiento adaptativo."
+      },
+      "response": []
+    },
+    {
+      "name": "2. Historial completo (GET /events)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const eventos = pm.response.json();",
+              "const ISO_UTC = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$/;",
+              "const fecha = (e) => e.occurredAt ?? e.recorded_at ?? e.timestamp ?? e.createdAt ?? e.event_date;",
+              "const legible = (texto) => !Number.isNaN(new Date(texto).getTime());",
+              "",
+              "pm.test('Cada evento trae el campo uniforme occurredAt', () => {",
+              "  eventos.forEach((e) => pm.expect(e, `${e._table} id ${e.id}`).to.have.property('occurredAt'));",
+              "});",
+              "pm.test('Todas las fechas estan en UTC ISO 8601', () => {",
+              "  eventos.forEach((e) => pm.expect(fecha(e), `${e._table} id ${e.id}`).to.match(ISO_UTC));",
+              "});",
+              "pm.test('Un cliente puede leer todas las fechas', () => {",
+              "  eventos.forEach((e) => pm.expect(legible(fecha(e)), `\"${fecha(e)}\" da Invalid Date`).to.be.true);",
+              "});",
+              "",
+              "pm.test('Los eventos salen del mas antiguo al mas reciente', () => {",
+              "  for (let i = 1; i < eventos.length; i++) {",
+              "    const anterior = new Date(fecha(eventos[i - 1])).getTime();",
+              "    const actual = new Date(fecha(eventos[i])).getTime();",
+              "    pm.expect(actual >= anterior, `posicion ${i + 1}: \"${fecha(eventos[i])}\" no va despues de \"${fecha(eventos[i - 1])}\"`).to.be.true;",
+              "  }",
+              "});",
+              "",
+              "const plantilla = `",
+              "<style>",
+              "  table { border-collapse: collapse; font-family: sans-serif; font-size: 13px; }",
+              "  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }",
+              "  th { background: #f0f0f0; }",
+              "  .mal { color: #c62828; font-weight: bold; }",
+              "  .bien { color: #2e7d32; font-weight: bold; }",
+              "</style>",
+              "<table>",
+              "  <tr><th>#</th><th>Tabla</th><th>Titulo</th><th>Columna original</th><th>occurredAt</th><th>Leida por un cliente</th></tr>",
+              "  {{#each filas}}",
+              "  <tr><td>{{pos}}</td><td>{{tabla}}</td><td>{{titulo}}</td><td>{{original}}</td><td>{{occurredAt}}</td><td class=\"{{clase}}\">{{leida}}</td></tr>",
+              "  {{/each}}",
+              "</table>`;",
+              "const filas = eventos.map((e, i) => {",
+              "  const ok = legible(fecha(e));",
+              "  return {",
+              "    pos: i + 1,",
+              "    tabla: e._table,",
+              "    titulo: e.title,",
+              "    original: e.recorded_at ?? e.timestamp ?? e.createdAt ?? e.event_date,",
+              "    occurredAt: e.occurredAt ?? '(no existe)',",
+              "    leida: ok ? new Date(fecha(e)).toString() : 'Invalid Date',",
+              "    clase: ok ? 'bien' : 'mal',",
+              "  };",
+              "});",
+              "pm.visualizer.set(plantilla, { filas });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/events",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "events"
+          ]
+        },
+        "description": "Pestana Visualize: tabla con la fecha de cada evento y como la lee un cliente."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Filtrar por sistema (GET /events/source)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const eventos = pm.response.json();",
+              "const ISO_UTC = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$/;",
+              "const fecha = (e) => e.occurredAt ?? e.recorded_at ?? e.timestamp ?? e.createdAt ?? e.event_date;",
+              "const legible = (texto) => !Number.isNaN(new Date(texto).getTime());",
+              "",
+              "pm.test('Cada evento trae el campo uniforme occurredAt', () => {",
+              "  eventos.forEach((e) => pm.expect(e, `${e._table} id ${e.id}`).to.have.property('occurredAt'));",
+              "});",
+              "pm.test('Todas las fechas estan en UTC ISO 8601', () => {",
+              "  eventos.forEach((e) => pm.expect(fecha(e), `${e._table} id ${e.id}`).to.match(ISO_UTC));",
+              "});",
+              "pm.test('Un cliente puede leer todas las fechas', () => {",
+              "  eventos.forEach((e) => pm.expect(legible(fecha(e)), `\"${fecha(e)}\" da Invalid Date`).to.be.true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/events/source/crud-planetas",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "events",
+            "source",
+            "crud-planetas"
+          ]
+        },
+        "description": "Mismo formato de fecha que el historial completo."
+      },
+      "response": []
+    },
+    {
+      "name": "4. Filtrar por entidad (GET /events/entity)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const eventos = pm.response.json();",
+              "const ISO_UTC = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$/;",
+              "const fecha = (e) => e.occurredAt ?? e.recorded_at ?? e.timestamp ?? e.createdAt ?? e.event_date;",
+              "const legible = (texto) => !Number.isNaN(new Date(texto).getTime());",
+              "",
+              "pm.test('Cada evento trae el campo uniforme occurredAt', () => {",
+              "  eventos.forEach((e) => pm.expect(e, `${e._table} id ${e.id}`).to.have.property('occurredAt'));",
+              "});",
+              "pm.test('Todas las fechas estan en UTC ISO 8601', () => {",
+              "  eventos.forEach((e) => pm.expect(fecha(e), `${e._table} id ${e.id}`).to.match(ISO_UTC));",
+              "});",
+              "pm.test('Un cliente puede leer todas las fechas', () => {",
+              "  eventos.forEach((e) => pm.expect(legible(fecha(e)), `\"${fecha(e)}\" da Invalid Date`).to.be.true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/events/entity/planet",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "events",
+            "entity",
+            "planet"
+          ]
+        },
+        "description": "Mismo formato de fecha que el historial completo."
+      },
+      "response": []
+    },
+    {
+      "name": "5. Health (GET /health)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const { timestamp } = pm.response.json();",
+              "const ISO_UTC = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$/;",
+              "",
+              "pm.test('El timestamp esta en UTC ISO 8601', () => {",
+              "  pm.expect(timestamp).to.match(ISO_UTC);",
+              "});",
+              "pm.test('Un cliente puede leer el timestamp', () => {",
+              "  pm.expect(Number.isNaN(new Date(timestamp).getTime()), `\"${timestamp}\" da Invalid Date`).to.be.false;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "description": "El timestamp tambien sigue la regla."
+      },
+      "response": []
+    },
+    {
+      "name": "6. Stats (GET /stats, no usa fechas)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const s = pm.response.json();",
+              "pm.test('Stats no usa fechas y sigue funcionando', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(s.total).to.eql(s.create + s.update + s.delete + s.query);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/stats",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stats"
+          ]
+        },
+        "description": "Control: este endpoint no se ve afectado."
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    }
+  ]
+}
